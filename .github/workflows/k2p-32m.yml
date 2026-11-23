@@ -7,6 +7,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
+      - name: Free runner disk for OpenWrt
+        run: |
+          df -h .
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h .
+          df -i .
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -38,6 +45,7 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           cat > .config <<'CONFIG'
+          CONFIG_AUTOREMOVE=y
           CONFIG_TARGET_ramips=y
           CONFIG_TARGET_ramips_mt7621=y
           CONFIG_TARGET_ramips_mt7621_DEVICE_phicomm_k2p-32m=y
@@ -58,7 +66,7 @@ jobs:
         run: |
           cd src
           make download -j8
-          make -j"$(nproc)" || make -j1 V=s
+          make -j"$(nproc)" V=s
           dir=bin/targets/ramips/mt7621
           image=$(find "$dir" -name '*phicomm_k2p-32m-squashfs-sysupgrade.bin' -type f)
           test -s "$image"
@@ -71,6 +79,12 @@ jobs:
           cp "$image" "$manifest" ../result/
           cd ../result
           sha256sum *.bin > SHA256SUMS
+      - name: Show runner disk usage after failure
+        if: failure()
+        run: |
+          df -h .
+          df -i .
+          du -sh src/{build_dir,staging_dir,dl,bin} 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with:
           name: K2P-32M-trial
