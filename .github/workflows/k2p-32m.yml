@@ -30,14 +30,14 @@ jobs:
 
       - name: Clone ImmortalWrt 24.10 source
         run: |
-          REPO_URL="https://github.com"
-          git clone --depth 1 -b openwrt-24.10 "$REPO_URL" openwrt
+          HOST="github.com"
+          git clone --depth 1 -b openwrt-24.10 "https://${HOST}/immortalwrt/immortalwrt.git" openwrt
 
       - name: Add Nikki feed & update feeds
         working-directory: ./openwrt
         run: |
-          NIKKI_URL="https://github.com"
-          echo "src-git nikki $NIKKI_URL" >> feeds.conf.default
+          HOST="github.com"
+          echo "src-git nikki https://${HOST}/nikkinikki-org/OpenWrt-nikki.git;main" >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
