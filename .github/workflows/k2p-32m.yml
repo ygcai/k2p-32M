@@ -1,4 +1,4 @@
-name: Build Phicomm K2P 32M + DualBand + Nikki + ZeroTier
+name: Build Phicomm K2P DualBand + Nikki + ZeroTier (SafeBoot)
 
 on:
   workflow_dispatch:
@@ -41,28 +41,20 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Unlock 32MB Flash for Phicomm K2P (Force Match)
-        working-directory: ./openwrt
-        run: |
-          # 1. 强力替换 mt7621.mk 中 phicomm_k2p 的 IMAGE_SIZE 为 32448k (32MB)
-          sed -i '/define Device\/phicomm_k2p/,/endef/s/IMAGE_SIZE := .*/IMAGE_SIZE := 32448k/' target/linux/ramips/image/mt7621.mk
-          # 2. 强力替换设备树 DTS 中的 firmware 分区大小为 32MB (0x1fb0000)
-          DTS_FILE=$(find target/linux/ramips/dts -name "*phicomm_k2p*.dts")
-          sed -i 's/0xfb0000/0x1fb0000/g' $DTS_FILE
-          # 打印修改结果供校验
-          grep -A 12 "define Device/phicomm_k2p" target/linux/ramips/image/mt7621.mk
-          grep -A 5 "firmware" $DTS_FILE
-
-      - name: Generate .config
+      - name: Generate .config (Standard 16MB Safe Boot + DualBand + Nikki + ZeroTier)
         working-directory: ./openwrt
         run: |
           cat << 'EOF' > .config
           CONFIG_TARGET_ramips=y
           CONFIG_TARGET_ramips_mt7621=y
           CONFIG_TARGET_ramips_mt7621_DEVICE_phicomm_k2p=y
+
+          # 完整 MT7615 双频并发驱动（2.4G + 5G）
           CONFIG_PACKAGE_kmod-mt7615e=y
           CONFIG_PACKAGE_kmod-mt7615-firmware=y
-          CONFIG_PACKAGE_wpad-openssl=y
+          CONFIG_PACKAGE_wpad-basic-mbedtls=y
+
+          # 预装 Nikki 与 ZeroTier 及中文界面
           CONFIG_PACKAGE_luci-app-nikki=y
           CONFIG_PACKAGE_nikki=y
           CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
@@ -71,9 +63,9 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-zerotier-zh-cn=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
           CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
-          CONFIG_PACKAGE_curl=y
+
+          # 基础安全证书（排除大体积 openssl 节省空间确保稳进16MB）
           CONFIG_PACKAGE_ca-bundle=y
-          CONFIG_PACKAGE_openssh-sftp-server=y
           EOF
           make defconfig
 
@@ -92,5 +84,5 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Phicomm-K2P-32M-DualBand-Nikki-ZeroTier
-          path: openwrt/bin/targets/ramips/mt7621/*.bin
+          name: Phicomm-K2P-SafeBoot-DualBand-Nikki-ZeroTier
+          path: openwrt/bin/targets/ramips/mt7621/*squashfs-sysupgrade.bin
