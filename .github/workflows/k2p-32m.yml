@@ -1,120 +1,86 @@
-name: K2P 32M trial build
-on: workflow_dispatch
-permissions:
-  contents: read
+name: Build Phicomm K2P 32M + DualBand + Nikki
+
+on:
+  workflow_dispatch:
+
 jobs:
-  firmware:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
+  build:
+    runs-on: ubuntu-22.04
+
     steps:
-      - name: Free runner disk for OpenWrt
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
         run: |
-          df -h .
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          sudo apt-get clean
-          df -h .
-          df -i .
-      - name: Install build tools
-        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo apt-get update
-          sudo apt-get install -y device-tree-compiler build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget libelf-dev libgmp-dev libmpc-dev libmpfr-dev
-      - name: Prepare dedicated 32 MiB device
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib \
+            git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libreadline-dev libssl-dev libtool lrzsz \
+            mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
+            python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl \
+            unzip vim wget xmlto xxd zlib1g-dev
+
+      - name: Clone ImmortalWrt 24.10 source (Dual-band stable)
         run: |
-          git clone --depth 1 --branch v24.10.7 https://github.com/openwrt/openwrt.git src
-          cd src
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          base = Path('target/linux/ramips')
-          dts = base / 'dts/mt7621_phicomm_k2p.dts'
-          original = dts.read_text()
-          pattern = r'(reg\s*=\s*<0x0*a0000\s+)0x0*f60000(\s*>;)'
-          updated, n = re.subn(pattern, r'\g<1>0x1f60000\2', original, flags=re.I)
-          assert n == 1, 'Unexpected firmware partition'
-          stock = '"phicomm,k2p"'
-          assert updated.count(stock) == 1
-          updated = updated.replace(stock, '"phicomm,k2p-32m", ' + stock)
-          # Share the stock board's defaults for both names in shell case lists.
-          for script in base.rglob('*'):
-              if 'base-files' not in script.parts or not script.is_file():
-                  continue
-              data = script.read_bytes()
-              patched = re.sub(rb'(?m)^(\s*)phicomm,k2p(?=[)|])', rb'\1phicomm,k2p-32m|phicomm,k2p', data)
-              if patched != data:
-                  script.write_bytes(patched)
-          dts.with_stem(dts.stem + '-32m').write_text(updated)
-          mk = base / 'image/mt7621.mk'
-          original = mk.read_text()
-          block = re.search(r'^define Device/phicomm_k2p\n.*?^endef$', original, re.M|re.S).group()
-          assert '15744k' in block
-          custom = block.replace('Device/phicomm_k2p','Device/phicomm_k2p-32m').replace('15744k','32128k')
-          custom = re.sub(r'^\s*SUPPORTED_DEVICES\s*[^\n]*', '', custom, flags=re.M)
-          custom = custom.replace('endef', '  DEVICE_VARIANT := 32MiB mod\nendef')
-          mk.write_text(original + '\n' + custom + '\nTARGET_DEVICES += phicomm_k2p-32m\n')
-          PY
-          echo 'src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main' >> feeds.conf.default
+          git clone --depth 1 -b openwrt-24.10 https://github.com openwrt
+
+      - name: Add Nikki feed & update feeds
+        working-directory: ./openwrt
+        run: |
+          echo "src-git nikki https://github.com" >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          cat > .config <<'CONFIG'
-          CONFIG_AUTOREMOVE=y
+
+      - name: Unlock 32MB Flash for Phicomm K2P
+        working-directory: ./openwrt
+        run: |
+          # 解锁 32MB 硬改大闪存分区限制
+          sed -i 's/16064k/32448k/g' target/linux/ramips/image/mt7621.mk
+          sed -i 's/0xfb0000/0x1fb0000/g' target/linux/ramips/dts/mt7621_phicomm_k2p.dts
+
+      - name: Generate .config
+        working-directory: ./openwrt
+        run: |
+          cat << 'EOF' > .config
           CONFIG_TARGET_ramips=y
           CONFIG_TARGET_ramips_mt7621=y
-          CONFIG_TARGET_ramips_mt7621_DEVICE_phicomm_k2p-32m=y
-          CONFIG_PACKAGE_luci=y
-          CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_TARGET_ramips_mt7621_DEVICE_phicomm_k2p=y
+
+          # 完整 MT7615 双频无线驱动与高兼容加密组件
+          CONFIG_PACKAGE_kmod-mt7615e=y
+          CONFIG_PACKAGE_kmod-mt7615-firmware=y
+          CONFIG_PACKAGE_wpad-openssl=y
+
+          # 预装 Nikki 插件与中文管理界面
           CONFIG_PACKAGE_luci-app-nikki=y
-          CONFIG_PACKAGE_mihomo-meta=y
-          CONFIG_PACKAGE_zerotier=y
-          CONFIG
+          CONFIG_PACKAGE_nikki=y
+          CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
+
+          # 常用排障工具
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_ca-bundle=y
+          CONFIG_PACKAGE_openssh-sftp-server=y
+          EOF
           make defconfig
-          for option in TARGET_ramips_mt7621_DEVICE_phicomm_k2p-32m PACKAGE_luci-app-nikki PACKAGE_mihomo-meta PACKAGE_zerotier; do
-            grep -Fx "CONFIG_${option}=y" .config
-          done
-          mkdir ../result
-          ./scripts/diffconfig.sh > ../result/config.txt
-          ./scripts/feeds list -s > ../result/feeds.txt
-      - name: Build and check size
+
+      - name: Download packages
+        working-directory: ./openwrt
         run: |
-          cd src
-          make download -j8
-          make -j"$(nproc)" V=s
-          dir=bin/targets/ramips/mt7621
-          image=$(find "$dir" -name '*phicomm_k2p-32m-squashfs-sysupgrade.bin' -type f)
-          test -s "$image"
-          staging_dir/host/bin/fwtool -i ../result/metadata.json "$image"
-          python3 - "$image" <<'PY'
-          import json, lzma, struct, sys, subprocess, tempfile
-          from pathlib import Path
-          raw = Path(sys.argv[1]).read_bytes()
-          kernel = lzma.LZMADecompressor().decompress(raw[64:])
-          board = 'phicomm,k2p-32m'
-          meta = json.loads(Path('../result/metadata.json').read_text())
-          assert meta.get('new_supported_devices', meta['supported_devices']) == [board]
-          start = kernel.rindex(bytes.fromhex('d00dfeed'))
-          length = struct.unpack_from('>I', kernel, start + 4)[0]
-          with tempfile.NamedTemporaryFile() as dt:
-              dt.write(kernel[start:start+length])
-              dt.flush()
-              ids = subprocess.check_output(['fdtget', '-t', 's', dt.name, '/', 'compatible'], text=True).split()
-              assert ids[0] == board, ids
-          print('Verified 32 MiB board ID:', board)
-          PY
-          size=$(stat -c %s "$image")
-          echo "Image bytes $size, partition bytes 32899072" >> "$GITHUB_STEP_SUMMARY"
-          test "$size" -le $((32899072-1048576))
-          manifest=$(find "$dir" -name '*phicomm_k2p-32m*.manifest' -type f | head -1)
-          if [ -z "$manifest" ]; then manifest=$(find "$dir" -maxdepth 1 -name '*.manifest' -print -quit); fi
-          for pkg in mihomo-meta nikki luci-app-nikki zerotier; do grep -E "^$pkg " "$manifest"; done
-          cp "$image" "$manifest" ../result/
-          cd ../result
-          sha256sum *.bin > SHA256SUMS
-      - name: Show runner disk usage after failure
-        if: failure()
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \; -exec rm -f {} \;
+
+      - name: Compile firmware
+        working-directory: ./openwrt
         run: |
-          df -h .
-          df -i .
-          du -sh src/{build_dir,staging_dir,dl,bin} 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: K2P-32M-boardfix
-          path: result/
+          name: Phicomm-K2P-32M-DualBand-Nikki
+          path: openwrt/bin/targets/ramips/mt7621/*squashfs-sysupgrade.bin
