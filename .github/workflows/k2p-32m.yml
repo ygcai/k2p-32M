@@ -1,4 +1,4 @@
-name: Build Phicomm K2P 32M + DualBand + Nikki
+name: Build Phicomm K2P 32M + DualBand + Nikki + ZeroTier
 
 on:
   workflow_dispatch:
@@ -58,6 +58,9 @@ jobs:
           CONFIG_PACKAGE_luci-app-nikki=y
           CONFIG_PACKAGE_nikki=y
           CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
+          CONFIG_PACKAGE_luci-app-zerotier=y
+          CONFIG_PACKAGE_zerotier=y
+          CONFIG_PACKAGE_luci-i18n-zerotier-zh-cn=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
           CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
           CONFIG_PACKAGE_curl=y
@@ -80,5 +83,5 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Phicomm-K2P-32M-DualBand-Nikki
+          name: Phicomm-K2P-32M-DualBand-Nikki-ZeroTier
           path: /mnt/openwrt/bin/targets/ramips/mt7621/*squashfs-sysupgrade.bin
