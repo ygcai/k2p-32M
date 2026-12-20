@@ -11,9 +11,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Free up disk space
+      - name: Free up disk space & mount /mnt
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          sudo docker image prune --all --force 2>/dev/null || true
+          sudo apt-get clean
+          sudo mkdir -p /mnt/openwrt
+          sudo chown -R $USER:$USER /mnt/openwrt
+          ln -s /mnt/openwrt openwrt
           sudo apt-get update
           sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib \
@@ -23,7 +28,7 @@ jobs:
             python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl \
             unzip vim wget xmlto xxd zlib1g-dev
 
-      - name: Clone ImmortalWrt 24.10 source (Dual-band stable)
+      - name: Clone ImmortalWrt 24.10 source
         run: |
           git clone --depth 1 -b openwrt-24.10 https://github.com openwrt
 
@@ -37,7 +42,6 @@ jobs:
       - name: Unlock 32MB Flash for Phicomm K2P
         working-directory: ./openwrt
         run: |
-          # 解锁 32MB 硬改大闪存分区限制
           sed -i 's/16064k/32448k/g' target/linux/ramips/image/mt7621.mk
           sed -i 's/0xfb0000/0x1fb0000/g' target/linux/ramips/dts/mt7621_phicomm_k2p.dts
 
@@ -48,20 +52,14 @@ jobs:
           CONFIG_TARGET_ramips=y
           CONFIG_TARGET_ramips_mt7621=y
           CONFIG_TARGET_ramips_mt7621_DEVICE_phicomm_k2p=y
-
-          # 完整 MT7615 双频无线驱动与高兼容加密组件
           CONFIG_PACKAGE_kmod-mt7615e=y
           CONFIG_PACKAGE_kmod-mt7615-firmware=y
           CONFIG_PACKAGE_wpad-openssl=y
-
-          # 预装 Nikki 插件与中文管理界面
           CONFIG_PACKAGE_luci-app-nikki=y
           CONFIG_PACKAGE_nikki=y
           CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
           CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
-
-          # 常用排障工具
           CONFIG_PACKAGE_curl=y
           CONFIG_PACKAGE_ca-bundle=y
           CONFIG_PACKAGE_openssh-sftp-server=y
@@ -83,4 +81,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Phicomm-K2P-32M-DualBand-Nikki
-          path: openwrt/bin/targets/ramips/mt7621/*squashfs-sysupgrade.bin
+          path: /mnt/openwrt/bin/targets/ramips/mt7621/*squashfs-sysupgrade.bin
