@@ -41,11 +41,17 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Unlock 32MB Flash for Phicomm K2P
+      - name: Unlock 32MB Flash for Phicomm K2P (Force Match)
         working-directory: ./openwrt
         run: |
-          sed -i 's/16064k/32448k/g' target/linux/ramips/image/mt7621.mk
-          sed -i 's/0xfb0000/0x1fb0000/g' target/linux/ramips/dts/mt7621_phicomm_k2p.dts
+          # 1. 强力替换 mt7621.mk 中 phicomm_k2p 的 IMAGE_SIZE 为 32448k (32MB)
+          sed -i '/define Device\/phicomm_k2p/,/endef/s/IMAGE_SIZE := .*/IMAGE_SIZE := 32448k/' target/linux/ramips/image/mt7621.mk
+          # 2. 强力替换设备树 DTS 中的 firmware 分区大小为 32MB (0x1fb0000)
+          DTS_FILE=$(find target/linux/ramips/dts -name "*phicomm_k2p*.dts")
+          sed -i 's/0xfb0000/0x1fb0000/g' $DTS_FILE
+          # 打印修改结果供校验
+          grep -A 12 "define Device/phicomm_k2p" target/linux/ramips/image/mt7621.mk
+          grep -A 5 "firmware" $DTS_FILE
 
       - name: Generate .config
         working-directory: ./openwrt
@@ -81,9 +87,10 @@ jobs:
         working-directory: ./openwrt
         run: |
           make -j$(nproc) || make -j1 V=s
+          ls -lh bin/targets/ramips/mt7621/
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
           name: Phicomm-K2P-32M-DualBand-Nikki-ZeroTier
-          path: /mnt/openwrt/bin/targets/ramips/mt7621/*squashfs-sysupgrade.bin
+          path: openwrt/bin/targets/ramips/mt7621/*.bin
